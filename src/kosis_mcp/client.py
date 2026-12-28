@@ -29,6 +29,7 @@ from .config import (
     VIEW_CODES,
     get_api_key,
     install_log_scrubber,
+    period_code,
     scrub,
     use_os_trust,
 )
@@ -308,6 +309,10 @@ class KosisClient:
                 "조회 결과가 없습니다(err 30) — 오류가 아닙니다. 시점·분류·항목 조건에 "
                 "자료가 없거나, 라이선스 제약 자료(국제통계 등)라 통계자료 서비스에서 "
                 "제외된 표일 수 있습니다. 응답만으로는 둘이 구분되지 않습니다.")
+            hint = self._period_hint(org_id, tbl_id, prd_se)
+            if hint:
+                meta["period_hint"] = hint
+                meta["note"] = hint + " " + meta["note"]
 
         obs = [observation_from_row(r) for r in rows]
         meta["total"] = len(obs)
@@ -317,6 +322,25 @@ class KosisClient:
             obs = obs[:max_rows]
         meta["fetched"] = len(obs)
         return obs, meta
+
+    def _period_hint(self, org_id: str, tbl_id: str, prd_se: str) -> str:
+        """0건일 때만 — 표의 실제 수록주기를 보고 **주기를 잘못 물은 것인지** 가른다.
+
+        🔴 '3년' 표를 Y 로 물으면 err 21 이 아니라 err 30 이라 '자료 없음'처럼 보인다.
+        요청 하나를 더 쓰지만 0건일 때뿐이고, 못 읽으면 조용히 넘어간다(본 답은 이미 있다).
+        """
+        try:
+            rows, _ = self.meta(org_id, tbl_id, "PRD")
+        except Exception:  # noqa: BLE001 — 덧붙이는 안내가 본 결과를 깨면 안 된다
+            return ""
+        have = {lb: period_code(lb) for lb in (str(r.get("PRD_SE") or "").strip() for r in rows) if lb}
+        asked = (prd_se or "").strip().upper()
+        asked = "H" if asked == "S" else asked
+        if not have or not all(have.values()) or asked in have.values():
+            return ""
+        return ("🔴 수록주기가 다릅니다 — 이 표는 "
+                + ", ".join(f"'{lb}' 주기(prd_se='{c}')" for lb, c in have.items())
+                + f" 인데 prd_se={prd_se!r} 로 물었습니다. 그 코드로 다시 부르세요.")
 
     def _fetch(self, params: dict, meta: dict, state: dict) -> list[dict]:
         """1회 요청 — err 20 `(objL)` 이면 **분류축을 하나 늘려** 다시 부른다.
@@ -582,8 +606,8 @@ def _next_period(period: str, prd_se: str) -> str:
         return str(int(s) + 1)
     if len(s) == 6:
         y, m = int(s[:4]), int(s[4:])
-        step = {"Q": 1, "H": 1}.get((prd_se or "").upper(), 1)
-        limit = {"Q": 4, "H": 2}.get((prd_se or "").upper(), 12)
+        step = 1
+        limit = {"Q": 4, "H": 2, "S": 2}.get((prd_se or "").upper(), 12)
         m += step
         if m > limit:
             y, m = y + 1, 1

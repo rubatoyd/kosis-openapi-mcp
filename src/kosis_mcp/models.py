@@ -81,7 +81,7 @@ def normalize_period(prd_de: str, prd_se: str = "") -> str:
     if len(s) == 6:
         if se == "Q":
             return f"{s[:4]}-Q{s[5]}" if s[4] == "0" else f"{s[:4]}-Q{s[4:]}"
-        if se == "H":
+        if se in ("H", "S"):      # 🔴 반기는 H 로 묻고 **S 로 온다**(실측) — '2026-01'(1월)로 읽히던 것
             return f"{s[:4]}-H{s[5]}" if s[4] == "0" else f"{s[:4]}-H{s[4:]}"
         return f"{s[:4]}-{s[4:]}"
     if len(s) == 8:

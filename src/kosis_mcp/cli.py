@@ -241,7 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     def data_args(sp):
         sp.add_argument("--org", required=True)
         sp.add_argument("--tbl", required=True)
-        sp.add_argument("--prd", required=True, help="Y·H·Q·M·D")
+        sp.add_argument("--prd", required=True, help="Y·F(2년·3년·5년 주기)·H·Q·M·D·IR")
         sp.add_argument("--start", default="")
         sp.add_argument("--end", default="")
         sp.add_argument("--recent", type=int, default=0)

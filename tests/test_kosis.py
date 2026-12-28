@@ -11,7 +11,7 @@ import pathlib
 import pytest
 
 from kosis_mcp.client import KosisClient, KosisError, _midpoint, _next_period
-from kosis_mcp.config import ERROR_CODES, ENDPOINTS, META_TYPES, scrub
+from kosis_mcp.config import ERROR_CODES, ENDPOINTS, META_TYPES, period_code, scrub
 from kosis_mcp.exporters import _table, export
 from kosis_mcp.models import (
     COLUMNS, OBS_COLUMNS, Observation, Table, clean_text,
@@ -177,6 +177,9 @@ def test_clean_text_keeps_angle_content():
     ("20240115", "D", "2024-01-15"),
     ("202401", "Q", "2024-Q1"),
     ("", "Y", ""),
+    ("202601", "S", "2026-H1"),   # 🔴 반기 응답의 PRD_SE 는 H 가 아니라 S 다
+    ("202502", "H", "2025-H2"),
+    ("202502", "M", "2025-02"),
     ("미상", "Y", "미상"),        # 모르는 꼴은 비우지 않는다
 ])
 def test_normalize_period(de, se, expected):
@@ -613,6 +616,52 @@ def test_data_zero_rows_names_both_causes():
     assert meta["no_data"] is True
     assert "오류가 아닙니다" in meta["note"]
     assert "라이선스" in meta["note"], "제외 가능성을 알려 줘야 한다"
+
+
+@pytest.mark.parametrize("label,code", [
+    ("년", "Y"), ("1년", "Y"), ("2년", "F"), ("3년", "F"), ("5 년", "F"), ("10년", "F"),
+    ("반기", "H"), ("분기", "Q"), ("월", "M"), ("일", "D"), ("부정기", "IR"), ("몰라", ""), ("", ""),
+])
+def test_period_code(label, code):
+    assert period_code(label) == code
+
+
+@pytest.mark.parametrize("ask", [{"recent": 2}, {"start": "2020", "end": "2024"}])
+def test_zero_rows_from_a_wrong_period_says_which_code_to_use(ask):
+    """🔴 '3년' 표를 Y 로 물으면 오류가 아니라 0건이다 — 주기가 다르다고 말해 줘야 한다."""
+    class C(KosisClient):
+        def _get(self, url, params, *, what):
+            if params.get("type") == "PRD":
+                return [{"PRD_SE": "3년", "STRT_PRD_DE": "2023", "END_PRD_DE": "2023"}]
+            if params["prdSe"] != "F":
+                raise NoData("없음")
+            return [{"TBL_ID": "T", "PRD_DE": "2023", "PRD_SE": "A", "DT": "1"}]
+    c = C(api_key="x", throttle=0)
+    obs, meta = c.data("154", "T", prd_se="Y", **ask)
+    assert obs == [] and meta["no_data"] is True
+    assert "prd_se='F'" in meta["note"] and "3년" in meta["note"] and "라이선스" in meta["note"]
+    obs, meta = c.data("154", "T", prd_se="F", **ask)
+    assert len(obs) == 1 and "period_hint" not in meta
+
+
+def test_zero_rows_with_the_right_period_gets_no_period_hint():
+    """주기가 맞거나 메타를 못 읽으면 주기 탓을 하지 않는다."""
+    class C(KosisClient):
+        prd = [{"PRD_SE": "반기"}]
+        def _get(self, url, params, *, what):
+            if params.get("type") == "PRD":
+                if self.prd is None:
+                    raise RateLimited("분당 초과")
+                return self.prd
+            raise NoData("없음")
+    c = C(api_key="x", throttle=0)
+    for asked in ("H", "S"):
+        assert "period_hint" not in c.data("1", "T", prd_se=asked, recent=1)[1]
+    c.prd = [{"PRD_SE": "모르는 주기"}]
+    assert "period_hint" not in c.data("1", "T", prd_se="Y", recent=1)[1]
+    c.prd = None
+    meta = c.data("1", "T", prd_se="Y", recent=1)[1]
+    assert "period_hint" not in meta and meta["no_data"] is True
 
 
 def test_partial_no_data_is_not_reported_as_a_whole_miss():

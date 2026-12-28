@@ -219,7 +219,9 @@ def kosis_data(org_id: str, tbl_id: str, prd_se: str,
     Args:
         org_id: 기관 ID(예: '101').
         tbl_id: 통계표 ID(예: 'DT_1B040A3').
-        prd_se: 수록주기 — Y(년)·H(반기)·Q(분기)·M(월)·D(일). `kosis_meta(kind='PRD')` 로 확인.
+        prd_se: 수록주기 — Y(년)·F(다년: 2년·3년·5년 주기)·H(반기)·Q(분기)·M(월)·D(일)·IR(부정기).
+            `kosis_meta(kind='PRD')` 로 확인한다. 🔴 거기 `PRD_SE` 가 '3년'이면 Y 가 아니라 **F** 다 —
+            Y 로 물으면 오류 없이 0건이 온다(사회조사·실태조사류가 대개 이렇다).
         start, end: 시점 범위(예: '202101'~'202512'). 🔴 이 방식이면 4만 셀을 넘어도
             **자동으로 기간을 쪼개** 전수를 받는다.
         recent: 최근 N개 시점. start/end 대신 쓴다(이 방식은 자동 분할이 안 된다).
@@ -288,6 +290,7 @@ def kosis_collect(org_id: str, tbl_id: str, prd_se: str, out_dir: str,
 
     ⚠️ 분류 축이 표마다 다르므로 **열 구성이 가변**이다 — 분류 이름이 그대로 열이 된다.
        축 개수도 표마다 다르지만 `obj_l2`~`obj_l8` 을 비워 두면 자동으로 맞춘다.
+    ⚠️ `prd_se` 는 kosis_data 와 같다 — 2년·3년·5년 주기 표는 Y 가 아니라 F(다년)다.
     """
     if not get_api_key():
         return _NO_KEY
